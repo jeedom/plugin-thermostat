@@ -232,6 +232,7 @@
     "Scénario programmé en mode Eco": "Scheduled scenario in Eco mode",
     "Si de plus, vous disposez du plugin Agenda, la programmation des changements de mode devient possible directement depuis l’onglet programmation.": "If you also have the Calendar plugin, you can schedule mode changes directly from the Scheduling tab.",
     "Si la création de scénario est parfois compliqué, pour le cas de la programmation d’un thermostat, la combinaison des actions du thermostat avec le calendrier du plugin agenda permet de réaliser ceci simplement.": "While creating scenarios can sometimes be complicated, when it comes to programming a thermostat, combining the thermostat’s actions with the calendar in the agenda plugin makes this easy to do.",
+    "Smartstart : correction de l'anticipation avec le plugin Agenda lorsque plusieurs événements définissent des modes (la position début/fin est désormais évaluée pour chaque événement)": "Smartstart: Fixed the issue with the Agenda plugin's scheduling when multiple events define modes (the start/end position is now evaluated for each event)",
     "Support des images d'équipement personnalisées (Jeedom 4.5)": "Support for custom device images (Jeedom 4.5)",
     "Suppression de la commande \"Humidité\"": "Removal of the \"Humidity\" command",
     "Suppression du code obsolète pour Imperihome": "Removing obsolete code for Imperihome",
