@@ -586,9 +586,11 @@ class thermostat extends eqLogic {
 		if($_next == null){
 			return;
 		}
-		$cron = cron::byClassAndFunction(__CLASS__, 'pull', $options);
-		if (is_object($cron)) {
-			$cron->remove(false);
+		$crons = cron::searchClassAndFunction(__CLASS__, 'pull', json_encode($options, JSON_UNESCAPED_UNICODE));
+		if (is_array($crons) && count($crons)) {
+			foreach ($crons as $cron) {
+				$cron->remove(false);
+			}
 		}
 		$cron = new cron();
 		$cron->setClass('thermostat');
