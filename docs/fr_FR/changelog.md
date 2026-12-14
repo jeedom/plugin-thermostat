@@ -7,6 +7,7 @@
 # 14/12/2026
 
 - Correction des crons de régulation en double qui ne disparaissaient pas : tous les doublons sont maintenant supprimés à la reprogrammation
+- Smartstart : la reprogrammation du smartstart d'un thermostat ne supprime plus celui des thermostats dont l'identifiant commence par le même nombre (ex. 5 et 50)
 
 # 11/12/2026
 

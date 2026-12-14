@@ -574,7 +574,7 @@ class thermostat extends eqLogic {
 			$options['stop'] = intval(1);
 		}
 		if ($_smartThermostat !== false) {
-			$crons = cron::searchClassAndFunction('thermostat', 'pull', '"thermostat_id":' . intval($this->getId()) . '%"smartThermostat":1');
+			$crons = cron::searchClassAndFunction('thermostat', 'pull', '{"thermostat_id":' . intval($this->getId()) . ',%"smartThermostat":1');
 			if (is_array($crons) && count($crons)) {
 				foreach ($crons as $cron) {
 					$cron->remove(false);
