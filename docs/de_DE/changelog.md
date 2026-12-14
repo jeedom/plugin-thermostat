@@ -4,6 +4,10 @@
 >
 >Zur Erinnerung: Wenn keine Informationen zum Update vorhanden sind, bedeutet dies, dass es sich ausschließlich um eine Aktualisierung der Dokumentation, der Übersetzung oder des Textes handelt.
 
+# 14/12/2026
+
+- Korrektur doppelter Regulierungs-Cron-Jobs, die nicht verschwanden: Alle Duplikate werden nun bei der Neuprogrammierung gelöscht
+
 # 11/12/2026
 
 - Smartstart: Korrektur der Vorausschau mit dem Kalender-Plugin, wenn mehrere Ereignisse Modi definieren (die Start-/Endposition wird nun für jedes Ereignis ausgewertet)
