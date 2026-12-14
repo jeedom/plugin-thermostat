@@ -124,6 +124,7 @@
     "Correction de bugs": "Bugfix",
     "Correction de l'affichage de ": "Fixed the display of ",
     "Correction des alertes masquées ou répétées lors de défauts simultanés ou successifs, et de l’aide sur les défaillances de sonde/chauffage.": "Fixes for hidden or repeated alerts during simultaneous or successive faults, and assistance with sensor/heating failures.",
+    "Correction des crons de régulation en double qui ne disparaissaient pas : tous les doublons sont maintenant supprimés à la reprogrammation": "Fixed an issue where duplicate scheduling cron jobs would not disappear: all duplicates are now removed when rescheduling",
     "Correction sur la saisie des dates et la consultation des historiques depuis le panel *(Jeedom v4.4 mini)*": "Fix for date entry and viewing history from the dashboard *(Jeedom v4.4 mini)*",
     "Correction sur le remplissage de certains champs de configuration des équipements via la liste de sélection des commandes": "Correction on the filling of certain equipment configuration fields via the order selection list",
     "C’est normal, le système corrige en permanence ses coefficients grâce au système d’auto-apprentissage": "That's normal; the system constantly adjusts its coefficients using the self-learning system.",

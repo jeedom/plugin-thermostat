@@ -124,6 +124,7 @@
     "Correction de bugs": "Fehlerbehebungen",
     "Correction de l'affichage de ": "Korrektur der Anzeige von ",
     "Correction des alertes masquées ou répétées lors de défauts simultanés ou successifs, et de l’aide sur les défaillances de sonde/chauffage.": "Behebung des Problems, dass Warnmeldungen bei gleichzeitigen oder aufeinanderfolgenden Störungen ausgeblendet oder wiederholt angezeigt wurden, sowie der Hilfe bei Fühler-/Heizungsfehlern.",
+    "Correction des crons de régulation en double qui ne disparaissaient pas : tous les doublons sont maintenant supprimés à la reprogrammation": "Korrektur doppelter Regulierungs-Cron-Jobs, die nicht verschwanden: Alle Duplikate werden nun bei der Neuprogrammierung gelöscht",
     "Correction sur la saisie des dates et la consultation des historiques depuis le panel *(Jeedom v4.4 mini)*": "Korrektur bei der Eingabe von Datumsangaben und beim Abrufen von Verlaufsdaten über das Bedienfeld *(Jeedom v4.4 mini)*",
     "Correction sur le remplissage de certains champs de configuration des équipements via la liste de sélection des commandes": "Korrektur bei der Befüllung bestimmter Gerätekonfigurationsfelder über die Auftragsauswahlliste",
     "C’est normal, le système corrige en permanence ses coefficients grâce au système d’auto-apprentissage": "Das ist normal, das System passt seine Koeffizienten dank des Selbstlernsystems ständig an.",
