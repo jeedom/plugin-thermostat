@@ -69,7 +69,10 @@ class thermostat extends eqLogic {
 					log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Thermostat verrouillé je ne fais rien', __FILE__));
 				} else {
 					// Recalcul de la puissance au moment de l'exécution pour vérifier que les conditions de démarrage sont toujours réunies
-					$temporal_data = $thermostat->calculTemporalData(jeedom::evaluateExpression($_options['next']['consigne']), true);
+					// calculTemporalData() met à jour le cache temporal_threshold de la régulation : on le restaure après ce calcul ponctuel
+					$temporalThreshold = $thermostat->getCache('temporal_threshold', 0);
+					$temporal_data = $thermostat->calculTemporalData(floatval(jeedom::evaluateExpression($_options['next']['consigne'])), true);
+					$thermostat->setCache('temporal_threshold', $temporalThreshold);
 					if ($temporal_data['power'] < $thermostat->getConfiguration('minCycleDuration', 5)) {
 						log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Smartstart annulé au lancement car puissance insuffisante', __FILE__) . ' : ' . $temporal_data['power'] . ' < ' . $thermostat->getConfiguration('minCycleDuration', 5));
 						return;
@@ -920,11 +923,12 @@ class thermostat extends eqLogic {
 	}
 
 	public function postInsert() {
-		$this->setConfiguration('coeff_indoor_cool_autolearn', null);
-		$this->setConfiguration('coeff_indoor_heat_autolearn', null);
-		$this->setConfiguration('coeff_outdoor_heat_autolearn', null);
-		$this->setConfiguration('coeff_outdoor_cool_autolearn', null);
-		$this->save();
+		// Duplication : la copie repart avec les compteurs d'apprentissage d'un thermostat neuf (mêmes valeurs que preSave), les coefficients sont conservés
+		$this->setConfiguration('coeff_indoor_cool_autolearn', 1);
+		$this->setConfiguration('coeff_indoor_heat_autolearn', 1);
+		$this->setConfiguration('coeff_outdoor_heat_autolearn', 0);
+		$this->setConfiguration('coeff_outdoor_cool_autolearn', 0);
+		$this->save(true);
 	}
 
 	public function postSave() {
