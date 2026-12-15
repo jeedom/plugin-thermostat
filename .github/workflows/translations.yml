@@ -19,11 +19,10 @@ jobs:
     if: github.ref == 'refs/heads/beta'
     runs-on: ubuntu-latest
     steps:
-      - uses: jeedom/jeetranslate/commit@7d5e7308c7998cef09b6a181c5484b9428d1b9a9
+      - uses: jeedom/jeetranslate/commit@98fefda3bbcc7ecd2df525082e5a71076ba9ca33
         id: translations
         with:
           deepl_api_key: ${{ secrets.DEEPL_API_KEY }}
-          docs: full
       - name: Run PHP checks on the translation commit
         env:
           GH_TOKEN: ${{ github.token }}
