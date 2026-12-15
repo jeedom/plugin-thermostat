@@ -429,6 +429,12 @@ class thermostat extends eqLogic {
 				}
 			}
 
+			try {
+				$thermostat->checkPresence();
+			} catch (\Throwable $e) {
+				log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' : ' . $e->getMessage());
+			}
+
 			if (strtolower($thermostat->getCmd(null, 'mode')->execCmd()) == 'off') {
 				continue;
 			}
@@ -477,25 +483,11 @@ class thermostat extends eqLogic {
 
 	public static function presence($_option) {
 		$thermostat = thermostat::byId($_option['thermostat_id']);
-		if (is_object($thermostat) && $thermostat->getIsEnable() == 1) {
-			log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __("Détection d'un changement sur une présence", __FILE__));
-			$presences = $thermostat->getConfiguration('presence');
-			foreach ($presences as $presence) {
-				if ('#' . $_option['event_id'] . '#' == $presence['cmd']) {
-					if (isset($presence['invert']) && $presence['invert'] == 1) {
-						$_option['value'] = ($_option['value'] == 0) ? 1 : 0;
-					}
-					log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Présence trouvée', __FILE__) . ' : ' . cmd::byString($presence['cmd'])->getHumanName() . ' - ' . __('valeur', __FILE__) . ' : ' . $_option['value']);
-					if ($_option['value'] == 0) {
-						log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Absence détectée', __FILE__));
-						$thermostat->absenceDetected($presence);
-					} else {
-						log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Présence détectée', __FILE__));
-						$thermostat->presenceDetected($presence);
-					}
-				}
-			}
+		if (!is_object($thermostat) || $thermostat->getIsEnable() != 1) {
+			return;
 		}
+		log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __("Détection d'un changement sur une présence", __FILE__) . ' : #' . $_option['event_id'] . '# => ' . $_option['value']);
+		$thermostat->checkPresence();
 	}
 
 	public static function deadCmd() {
@@ -601,80 +593,147 @@ class thermostat extends eqLogic {
 		return true;
 	}
 
-	public function presenceDetected($_presence) {
-		log::add(__CLASS__, 'debug', $this->getHumanName() . '[presenceDetected] => ' . json_encode($_presence));
-		if ($this->getCmd(null, 'mode')->execCmd() == __('Off', __FILE__) || $this->getCmd(null, 'status')->execCmd() == __('Suspendu', __FILE__)) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presenceDetected] ' . __('Thermostat arreté ou suspendu je ne fais rien', __FILE__));
+	/**
+	 * Détection de présence : la pièce est occupée si au moins un détecteur indique une présence, vide si tous indiquent une absence.
+	 * Appelée à chaque changement d'un détecteur (listener) et chaque minute par le cron, qui applique les délais sans processus en attente.
+	 * Après presence_absenceTime minutes sans présence : mémorise le mode et la consigne puis applique presence_absentMode.
+	 * Après presence_presenceTime minutes de présence : applique presence_presenceMode, ou restaure le mode (ou la consigne manuelle) d'avant,
+	 * sauf si le mode a été changé pendant l'absence (manuel, scénario, agenda) : ce changement est conservé.
+	 */
+	public function checkPresence() {
+		$detectors = $this->getConfiguration('presence');
+		if (!is_array($detectors) || count($detectors) == 0 || $this->getConfiguration('presence_absentMode', '') === '') {
 			return;
 		}
-		$startime = strtotime('now');
-		$cmd = cmd::byId(str_replace('#', '', $_presence['cmd']));
-		if (!is_object($cmd)) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presenceDetected] ' . __('Commande introuvable je ne fais rien', __FILE__));
+		$present = null;
+		foreach ($detectors as $detector) {
+			if (!isset($detector['cmd']) || trim($detector['cmd']) == '') {
+				continue;
+			}
+			$cmd = cmd::byId(str_replace('#', '', $detector['cmd']));
+			if (!is_object($cmd)) {
+				continue;
+			}
+			$value = ($cmd->execCmd() == 1) ? 1 : 0;
+			if (isset($detector['invert']) && $detector['invert'] == 1) {
+				$value = 1 - $value;
+			}
+			$present = ($present === 1 || $value === 1) ? 1 : 0;
+		}
+		if ($present === null) {
 			return;
 		}
-		$presenceTime = (isset($_presence['presenceTime']) && $_presence['presenceTime'] != '') ? $_presence['presenceTime'] : 0;
-		if (is_numeric($presenceTime) && $presenceTime > 0) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presenceDetected] ' . __('Pause de', __FILE__) . ' ' . $presenceTime . ' ' . __('minutes', __FILE__));
-			sleep($presenceTime * 60);
- 		}
-		$value = $cmd->execCmd();
-		if (isset($_presence['invert']) && $_presence['invert'] == 1) {
-			$value = ($value == 0) ? 1 : 0;
+		$now = strtotime('now');
+		if ((string) $this->getCache('presence::state', '') !== (string) $present) {
+			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presence] ' . ($present == 1 ? __('Présence détectée', __FILE__) : __('Plus aucune présence détectée', __FILE__)));
+			$this->setCache('presence::state', $present);
+			$this->setCache('presence::since', $now);
 		}
-		log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presenceDetected] ' . __('Valeur commande', __FILE__) . ' : ' . $value . __(' en date du : ', __FILE__) . $cmd->getValueDate());
-		if ($value != 1) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presenceDetected] ' . __("La présence n'est plus détectée, je ne fais rien", __FILE__));
-			return true;
+		$elapsed = $now - intval($this->getCache('presence::since', $now));
+		$applied = ($this->getCache('presence::applied', '') == 'absent');
+		if ($present == 0 && !$applied) {
+			if ($elapsed >= 60 * $this->presenceDelay('presence_absenceTime')) {
+				$this->applyAbsence();
+			}
+		} else if ($present == 1 && $applied) {
+			if ($elapsed >= 60 * $this->presenceDelay('presence_presenceTime')) {
+				$this->applyPresence();
+			}
 		}
-		if (strtotime($cmd->getValueDate()) > ($startime + 5)) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presenceDetected] ' . __("L'absence a été détectée pendant la pause, je ne fais rien, absence détectée à", __FILE__) . ' ' . $cmd->getValueDate());
-			return true;
-		}
-		$presences = $this->getConfiguration('presence');
-		foreach ($presences as $presence) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presenceDetected] ' . __('Changement du mode du thermostat en', __FILE__) . ' : ' . $presence['presenceMode']);
-			$this->executeMode($presence['presenceMode']);
-		}
-		return true;
 	}
 
-	public function absenceDetected($_presence) {
-		log::add(__CLASS__, 'debug', $this->getHumanName() . '[absenceDetected] => ' . json_encode($_presence));
-		if ($this->getCmd(null, 'mode')->execCmd() == __('Off', __FILE__) || $this->getCmd(null, 'status')->execCmd() == __('Suspendu', __FILE__)) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [absenceDetected] ' . __('Thermostat arreté ou suspendu je ne fais rien', __FILE__));
+	private function presenceDelay($_key) {
+		$delay = $this->getConfiguration($_key, 0);
+		return (is_numeric($delay) && $delay > 0) ? floatval($delay) : 0;
+	}
+
+	private function presenceLocked() {
+		$lockState = $this->getCmd(null, 'lock_state');
+		return (is_object($lockState) && $lockState->execCmd() == 1);
+	}
+
+	private function modeExists($_name) {
+		foreach ($this->getConfiguration('existingMode', array()) as $existingMode) {
+			if (isset($existingMode['name']) && $existingMode['name'] == $_name) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private function applyAbsence() {
+		$absentMode = $this->getConfiguration('presence_absentMode', '');
+		$mode = $this->getCmd(null, 'mode')->execCmd();
+		if ($mode == __('Off', __FILE__)) {
 			return;
 		}
-		$startime = strtotime('now');
-		$cmd = cmd::byId(str_replace('#', '', $_presence['cmd']));
-		if (!is_object($cmd)) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [absenceDetected] ' . __('Commande introuvable je ne fais rien', __FILE__));
+		if ($this->getCmd(null, 'status')->execCmd() == __('Suspendu', __FILE__)) {
 			return;
 		}
-		$absenceTime = (isset($_presence['absenceTime']) && $_presence['absenceTime'] != '') ? $_presence['absenceTime'] : 0;
-		if (is_numeric($absenceTime) && $absenceTime > 0) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [absenceDetected] ' . __('Pause de', __FILE__) . ' ' . $absenceTime . ' ' . __('minutes', __FILE__));
-			sleep($absenceTime * 60);
- 		}
-		$value = $cmd->execCmd();
-		if (isset($_presence['invert']) && $_presence['invert'] == 1) {
-			$value = ($value == 0) ? 1 : 0;
+		if ($this->presenceLocked()) {
+			return;
 		}
-		log::add(__CLASS__, 'debug', $this->getHumanName() . ' [absenceDetected] ' . __('Valeur commande', __FILE__) . ' : ' . $value . __(' en date du : ', __FILE__) . $cmd->getValueDate());
-		if ($value != 0) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [absenceDetected] ' . __("La présence est de nouveau détectée, je ne fais rien", __FILE__));
-			return true;
+		if ($absentMode != 'off' && !$this->modeExists($absentMode)) {
+			if ($this->getCache('presence::missingMode', '') != $absentMode) {
+				log::add(__CLASS__, 'warning', $this->getHumanName() . ' [presence] ' . __("Le mode d'absence n'existe plus", __FILE__) . ' : ' . $absentMode);
+				$this->setCache('presence::missingMode', $absentMode);
+			}
+			return;
 		}
-		if (strtotime($cmd->getValueDate()) > ($startime + 5)) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [absenceDetected] ' . __("La présence a été détectée pendant la pause, je ne fais rien, présence détectée à", __FILE__) . ' ' . $cmd->getValueDate());
-			return true;
+		log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Pièce vide, passage en mode', __FILE__) . ' ' . ($absentMode == 'off' ? __('Off', __FILE__) : $absentMode) . ' (' . __('mode précédent', __FILE__) . ' : ' . $mode . ')');
+		$this->setCache('presence::applied', 'absent');
+		$this->setCache('presence::previousMode', $mode);
+		$this->setCache('presence::previousOrder', $this->getCmd(null, 'order')->execCmd());
+		if ($absentMode == 'off') {
+			$this->getCmd(null, 'off')->execCmd();
+		} else {
+			$this->executeMode($absentMode);
 		}
-		$presences = $this->getConfiguration('presence');
-		foreach ($presences as $presence) {
-			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [absenceDetected] ' . __('Changement du mode du thermostat en', __FILE__) . ' : ' . $presence['absentMode']);
-			$this->executeMode($presence['absentMode']);
+		$this->setCache('presence::appliedMode', $this->getCmd(null, 'mode')->execCmd());
+	}
+
+	private function applyPresence() {
+		if ($this->presenceLocked()) {
+			return;
 		}
-		return true;
+		$this->setCache('presence::applied', '');
+		$mode = $this->getCmd(null, 'mode')->execCmd();
+		if ($mode != $this->getCache('presence::appliedMode', '')) {
+			log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Présence de retour, mode changé pendant l\'absence, je le conserve', __FILE__) . ' : ' . $mode);
+			return;
+		}
+		$presenceMode = $this->getConfiguration('presence_presenceMode', '');
+		if ($presenceMode != '') {
+			if (!$this->modeExists($presenceMode)) {
+				log::add(__CLASS__, 'warning', $this->getHumanName() . ' [presence] ' . __("Le mode de retour n'existe plus", __FILE__) . ' : ' . $presenceMode);
+				return;
+			}
+			log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Présence de retour, passage en mode', __FILE__) . ' ' . $presenceMode);
+			$this->executeMode($presenceMode);
+			return;
+		}
+		$previousMode = (string) $this->getCache('presence::previousMode', '');
+		if ($this->modeExists($previousMode)) {
+			log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Présence de retour, retour au mode', __FILE__) . ' ' . $previousMode);
+			$this->executeMode($previousMode);
+			return;
+		}
+		$previousOrder = $this->getCache('presence::previousOrder', '');
+		if (!is_numeric($previousOrder)) {
+			return;
+		}
+		log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Présence de retour, retour à la consigne', __FILE__) . ' ' . $previousOrder);
+		$this->getCmd(null, 'order')->event($previousOrder);
+		$this->getCmd(null, 'mode')->event(__('Aucun', __FILE__));
+		if ($this->getCmd(null, 'status')->execCmd() == __('Suspendu', __FILE__)) {
+			return;
+		}
+		$this->orderChange();
+		if ($this->getConfiguration('engine', 'temporal') == 'temporal') {
+			thermostat::temporal(array('thermostat_id' => $this->getId()));
+		} else if ($this->getConfiguration('engine', 'temporal') == 'hysteresis') {
+			thermostat::hysteresis(array('thermostat_id' => $this->getId()));
+		}
 	}
 
 	public function reschedule($_next = null, $_stop = false, $_smartThermostat = false) {
@@ -1020,6 +1079,12 @@ class thermostat extends eqLogic {
 				if (strtolower($existingMode['name']) == __('thermostat', __FILE__)) {
 					throw new Exception(__("Vous ne pouvez faire un mode s'appelant Thermostat car une commande Thermostat existe déjà", __FILE__));
 				}
+			}
+		}
+		foreach (array('presence_absenceTime', 'presence_presenceTime') as $key) {
+			$delay = $this->getConfiguration($key, '');
+			if ($delay !== '' && (!is_numeric($delay) || $delay < 0)) {
+				throw new Exception(__("Les délais de présence et d'absence doivent être un nombre de minutes positif", __FILE__));
 			}
 		}
 		$this->setCategory('heating', 1);
@@ -1535,17 +1600,22 @@ class thermostat extends eqLogic {
 					$listener->addEvent($window['cmd']);
 				}
 				$listener->save();
-			}
-			else {
-				log::add(__CLASS__, 'debug', $this->getHumanName() . ' ' . __('Aucune commande de fenêtre configurée, la détection de fenêtre ouverte ne sera pas prise en compte', __FILE__));
+			} else {
 				$listener = listener::byClassAndFunction(__CLASS__, 'window', array('thermostat_id' => intval($this->getId())));
 				if (is_object($listener)) {
 					$listener->remove();
 				}
 			}
 
-			$presences = $this->getConfiguration('presence');
-			if (is_array($presences) && count($presences) > 0) {
+			$presenceCmds = array();
+			if ($this->getConfiguration('presence_absentMode', '') !== '' && is_array($this->getConfiguration('presence'))) {
+				foreach ($this->getConfiguration('presence') as $presence) {
+					if (isset($presence['cmd']) && trim($presence['cmd']) != '') {
+						$presenceCmds[] = $presence['cmd'];
+					}
+				}
+			}
+			if (count($presenceCmds) > 0) {
 				$listener = listener::byClassAndFunction(__CLASS__, 'presence', array('thermostat_id' => intval($this->getId())));
 				if (!is_object($listener)) {
 					$listener = new listener();
@@ -1554,17 +1624,17 @@ class thermostat extends eqLogic {
 				$listener->setFunction('presence');
 				$listener->setOption(array('thermostat_id' => intval($this->getId())));
 				$listener->emptyEvent();
-				foreach ($presences as $presence) {
-					$listener->addEvent($presence['cmd']);
+				foreach ($presenceCmds as $presenceCmd) {
+					$listener->addEvent($presenceCmd);
 				}
 				$listener->save();
-			}
-			else {
-				log::add(__CLASS__, 'debug', $this->getHumanName() . ' ' . __('Aucune commande de présence configurée, le mode présence ne sera pas pris en compte', __FILE__));
+			} else {
 				$listener = listener::byClassAndFunction(__CLASS__, 'presence', array('thermostat_id' => intval($this->getId())));
 				if (is_object($listener)) {
 					$listener->remove();
 				}
+				$this->setCache('presence::state', '');
+				$this->setCache('presence::applied', '');
 			}
 
 			if ($this->getConfiguration('engine', 'temporal') == 'hysteresis') {

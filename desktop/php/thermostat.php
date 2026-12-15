@@ -337,7 +337,34 @@ $eqLogics = eqLogic::byType($plugin->getId());
 				<form class="form-horizontal">
 					<fieldset>
 						<div class="alert alert-info col-xs-10 col-xs-offset-1">
-							{{Déclarer les détecteurs de présence concernés par ce thermostat permettra de réguler la température en fonction de l'occupation de la pièce.}}
+							{{Déclarer les détecteurs de présence de la pièce permet de passer le thermostat dans un mode d'absence quand plus personne n'est détecté, puis de revenir au mode précédent au retour.}}
+							{{La pièce est considérée vide quand tous les détecteurs indiquent une absence. Un changement de mode pendant l'absence (manuel, scénario, agenda) est conservé au retour.}}
+						</div>
+						<div class="col-xs-12">
+							<div class="form-group">
+								<label class="col-sm-3 control-label">{{Mode en cas d'absence}}
+									<sup><i class="fas fa-question-circle tooltips" title="{{Mode appliqué quand plus aucun détecteur n'indique de présence. Sans mode choisi, la détection de présence est désactivée.}}"></i></sup>
+								</label>
+								<div class="col-sm-3">
+									<select class="eqLogicAttr form-control presenceModeSelect" data-l1key="configuration" data-l2key="presence_absentMode" data-type="absent"></select>
+								</div>
+								<label class="col-sm-3 control-label">{{Après une absence de}} <sub>(min.)</sub></label>
+								<div class="col-sm-1">
+									<input type="number" min="0" class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="presence_absenceTime" placeholder="0"/>
+								</div>
+							</div>
+							<div class="form-group">
+								<label class="col-sm-3 control-label">{{Mode au retour}}
+									<sup><i class="fas fa-question-circle tooltips" title="{{Mode appliqué quand une présence est de nouveau détectée après une absence. Par défaut, le mode (ou la consigne manuelle) d'avant l'absence est restauré.}}"></i></sup>
+								</label>
+								<div class="col-sm-3">
+									<select class="eqLogicAttr form-control presenceModeSelect" data-l1key="configuration" data-l2key="presence_presenceMode" data-type="presence"></select>
+								</div>
+								<label class="col-sm-3 control-label">{{Après une présence de}} <sub>(min.)</sub></label>
+								<div class="col-sm-1">
+									<input type="number" min="0" class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="presence_presenceTime" placeholder="0"/>
+								</div>
+							</div>
 						</div>
 						<a class="btn btn-success addPresence col-xs-6 col-xs-offset-3" data-type="presence"><i class="fas fa-plus-circle"></i> {{Ajouter un détecteur de présence}}</a>
 						<div id="div_presence" class="col-xs-12">

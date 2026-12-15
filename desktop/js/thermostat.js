@@ -84,6 +84,10 @@ $('.addPresence').off('click').on('click', function() {
   addPresence({})
 })
 
+$('a[href="#configurePresence"]').off('shown.bs.tab').on('shown.bs.tab', function() {
+  refreshPresenceModeSelects()
+})
+
 $('.addFailure').off('click').on('click', function() {
   addFailure({})
 })
@@ -180,6 +184,7 @@ function printEqLogic(_eqLogic) {
   $('#div_stop').empty()
   $('#div_modes').empty()
   $('#div_window').empty()
+  $('#div_presence').empty()
   $('#div_orderChange').empty()
   $('#div_failure').empty()
   $('#div_failureActuator').empty()
@@ -213,7 +218,7 @@ function printEqLogic(_eqLogic) {
     }
     if (isset(_eqLogic.configuration.presence)) {
       for (var i in _eqLogic.configuration.presence) {
-        addPresence(_eqLogic.configuration.presence[i], _eqLogic)
+        addPresence(_eqLogic.configuration.presence[i])
       }
     }
     if (isset(_eqLogic.configuration.existingMode)) {
@@ -221,6 +226,7 @@ function printEqLogic(_eqLogic) {
         addMode(_eqLogic.configuration.existingMode[i])
       }
     }
+    refreshPresenceModeSelects(_eqLogic.configuration)
     if (isset(_eqLogic.configuration.failure)) {
       for (var i in _eqLogic.configuration.failure) {
         addFailure(_eqLogic.configuration.failure[i])
@@ -390,22 +396,12 @@ function addWindow(_info) {
   $('#div_window .window').last().setValues(_info, '.expressionAttr')
 }
 
-function addPresence(_info, _eqLogic) {
-  // Construction des <option> depuis la liste des modes existants
-  let modeOptions = '<option value="" disabled selected>{{Sélectionnez}}</option>';
-  modeOptions += '<option value="off">{{Off}}</option>'; // <- ajout du mode OFF
-  if (isset(_eqLogic) && isset(_eqLogic.configuration) && isset(_eqLogic.configuration.existingMode)) {
-    for (var i in _eqLogic.configuration.existingMode) {
-      var mode = _eqLogic.configuration.existingMode[i];
-      var selected = (_info.stopMode == mode.name) ? 'selected' : '';
-      modeOptions += '<option value="' + mode.name + '" ' + selected + '>' + mode.name + '</option>';
-    }
-  }
-
+function addPresence(_info) {
   var div = '<div class="presence">'
   div += '<div class="form-group">'
   div += '<label class="col-sm-1 control-label">{{Détecteur}}</label>'
-  div += '<div class="col-sm-3 input-group">'
+  div += '<div class="col-sm-4">'
+  div += '<div class="input-group">'
   div += '<span class="input-group-btn">'
   div += '<a class="btn btn-default bt_removeAction roundedLeft" data-type="presence"><i class="fas fa-minus-circle"></i></a>'
   div += '</span>'
@@ -414,37 +410,46 @@ function addPresence(_info, _eqLogic) {
   div += '<a class="btn btn-default listCmdInfoWindow roundedRight"><i class="fas fa-list-alt"></i></a>'
   div += '</span>'
   div += '</div>'
-
-  // Mode sur la même ligne
-  div += '<div class="col-sm-4 input-group">'
-  div += '<div class="col-sm-5">'
-  div += '<select class="expressionAttr form-control" data-l1key="presenceMode">' + modeOptions + '</select>'
   div += '</div>'
-  div += '<label class="col-sm-5 control-label">{{Si présence plus de}} <sub>(min.)</sub></label>'
   div += '<div class="col-sm-2">'
-  div += '<input class="expressionAttr form-control cmdInfo" data-l1key="presenceTime" />'
+  div += '<label class="checkbox-inline"><input type="checkbox" class="expressionAttr cmdInfo" data-l1key="invert"/>{{Inverser}}</label>'
+  div += ' <sup><i class="fas fa-question-circle tooltips" title="{{À cocher si le détecteur vaut 0 quand une présence est détectée}}"></i></sup>'
   div += '</div>'
   div += '</div>'
-
-
-  div += '<div class="col-sm-4 input-group">'
-  div += '<div class="col-sm-5">'
-  div += '<select class="expressionAttr form-control" data-l1key="absentMode">' + modeOptions + '</select>'
   div += '</div>'
-  div += '<label class="col-sm-5 control-label">{{Si absence plus de}} <sub>(min.)</sub></label>'
-  div += '<div class="col-sm-2 input-group">'
-  div += '<input class="expressionAttr form-control cmdInfo" data-l1key="absentTime" />'
-  div += '</div>'
-
-  div += '<div class="col-sm-1 input-group">'
-  div += '<label class="checkbox-inline"><input type="checkbox" class="expressionAttr cmdInfo" data-l1key="invertPresence"/>{{Inverser}}</label>'
-  div += '</div>'
-
-  div += '</div>'
-  div += '</div>'
-
   $('#div_presence').append(div)
   $('#div_presence .presence').last().setValues(_info, '.expressionAttr')
+}
+
+/* Remplit les listes de modes de l'onglet Présence avec les modes définis dans l'onglet Modes (même non sauvegardés) */
+function refreshPresenceModeSelects(_configuration) {
+  var names = []
+  $('#div_modes .mode .modeAttr[data-l1key=name]').each(function() {
+    var name = $(this).val()
+    if (name != '' && names.indexOf(name) < 0) {
+      names.push(name)
+    }
+  })
+  $('.presenceModeSelect').each(function() {
+    var select = $(this)
+    var key = select.attr('data-l2key')
+    var current = isset(_configuration) ? (isset(_configuration[key]) ? _configuration[key] : '') : select.val()
+    current = (current === null || current === undefined) ? '' : String(current)
+    select.empty()
+    if (select.attr('data-type') == 'absent') {
+      select.append($('<option>').val('').text('{{Aucun (détection désactivée)}}'))
+      select.append($('<option>').val('off').text('{{Off}}'))
+    } else {
+      select.append($('<option>').val('').text('{{Mode précédent}}'))
+    }
+    for (var i in names) {
+      select.append($('<option>').val(names[i]).text(names[i]))
+    }
+    if (current != '' && select.find('option').filter(function() { return $(this).val() == current }).length == 0) {
+      select.append($('<option>').val(current).text(current + ' ({{mode introuvable}})'))
+    }
+    select.val(current)
+  })
 }
 
 function addFailure(_info) {
