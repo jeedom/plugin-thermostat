@@ -1,18 +1,31 @@
 name: translate
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - beta
+    branches: [beta]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  statuses: write
+  actions: write
+
+concurrency:
+  group: translations-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   auto-translate:
+    if: github.ref == 'refs/heads/beta'
     runs-on: ubuntu-latest
     steps:
-      - uses: jeedom/jeetranslate@main
+      - uses: jeedom/jeetranslate/commit@7d5e7308c7998cef09b6a181c5484b9428d1b9a9
+        id: translations
         with:
           deepl_api_key: ${{ secrets.DEEPL_API_KEY }}
-          include_empty_translation: false
-          target_languages: "en_US,es_ES,de_DE,it_IT,pt_PT"
-          use_core_translations: true
+          docs: full
+      - name: Publish translated beta documentation
+        if: steps.translations.outputs.docs_changed == 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref beta
