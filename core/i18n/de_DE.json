@@ -99,6 +99,7 @@
         "Smartstart non pris en compte car la durée": "Smartstart nicht berücksichtigt, da die Dauer",
         "Smartstart non pris en compte car power < ": "Smartstart wird wegen Leistung nicht berücksichtigt",
         "Smartstart non pris en compte car power < 0 ": "Smartstart nicht berücksichtigt, da Leistung <0",
+        "Sonde de nouveau opérationnelle, statut": "Sensor wieder betriebsbereit, Status",
         "Statut": "Status",
         "Suspendu": "Ausgesetzt",
         "Température": "Temperatur",
