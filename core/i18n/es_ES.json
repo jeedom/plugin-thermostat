@@ -99,6 +99,7 @@
         "Smartstart non pris en compte car la durée": "Smartstart no se tiene en cuenta porque la duración",
         "Smartstart non pris en compte car power < ": "Smartstart no se tiene en cuenta porque la potencia",
         "Smartstart non pris en compte car power < 0 ": "Smartstart no se tiene en cuenta porque potencia <0",
+        "Sonde de nouveau opérationnelle, relance du calcul": "La sonda vuelve a estar operativa, se reanuda el cálculo",
         "Statut": "Estado",
         "Suspendu": "Suspendido",
         "Température": "Temperatura",
