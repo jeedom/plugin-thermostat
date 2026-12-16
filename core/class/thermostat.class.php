@@ -142,7 +142,6 @@ class thermostat extends eqLogic {
 		if (isset($failures['timeout']) || isset($failures['invalid_temperature'])) {
 			return;
 		}
-		$status = $thermostat->getCmd(null, 'status')->execCmd();
 		$consigne = $thermostat->getCmd(null, 'order')->execCmd();
 		if (!is_numeric($consigne)) {
 			log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' ' . __("La consigne n'est pas un numérique, calcul annulé", __FILE__) . ' : ' . json_encode($consigne));
@@ -1919,15 +1918,6 @@ class thermostat extends eqLogic {
 			));
 		} else if (isset($failures['timeout']) || isset($failures['invalid_temperature'])) {
 			$this->checkAndUpdateCmd('status', __('Défaillance sonde', __FILE__));
-		}
-		if (count($failures) == 0 && $this->getCmd(null, 'status')->execCmd() == __('Défaillance sonde', __FILE__)) {
-			if ($this->getCmd(null, 'actif')->execCmd() == 1) {
-				$status = ($this->getCache('lastState') == 'cool') ? __('Climatisation', __FILE__) : __('Chauffage', __FILE__);
-			} else {
-				$status = __('Arrêté', __FILE__);
-			}
-			log::add(__CLASS__, 'info', $this->getHumanName() . ' ' . __('Sonde de nouveau opérationnelle, statut', __FILE__) . ' : ' . $status);
-			$this->checkAndUpdateCmd('status', $status);
 		}
 		return $failures;
 	}
