@@ -1922,12 +1922,26 @@ class thermostat extends eqLogic {
 		}
 		if (count($failures) == 0 && $this->getCmd(null, 'status')->execCmd() == __('Défaillance sonde', __FILE__)) {
 			if ($this->getCmd(null, 'actif')->execCmd() == 1) {
-				$status = ($this->getCache('lastState') == 'cool') ? __('Climatisation', __FILE__) : __('Chauffage', __FILE__);
+				$isCool = ($this->getCache('lastState') == 'cool');
+				$allowMode = $this->getConfiguration('allow_mode', 'all');
+				$allowed = ($allowMode == 'all' || $allowMode == ($isCool ? 'cool' : 'heat'));
+				$order = $this->getCmd(null, 'order')->execCmd();
+				$needed = is_numeric($order) && ($isCool ? $_temp_in > $order : $_temp_in < $order);
+				if ($allowed && $needed) {
+					log::add(__CLASS__, 'info', $this->getHumanName() . ' ' . __('Sonde de nouveau opérationnelle, renvoi de l\'ordre en cours', __FILE__));
+					if ($isCool) {
+						$this->cool(true);
+					} else {
+						$this->heat(true);
+					}
+				} else {
+					log::add(__CLASS__, 'info', $this->getHumanName() . ' ' . __('Sonde de nouveau opérationnelle, consigne atteinte ou mode non autorisé : arrêt', __FILE__));
+					$this->stopThermostat();
+				}
 			} else {
-				$status = __('Arrêté', __FILE__);
+				log::add(__CLASS__, 'info', $this->getHumanName() . ' ' . __('Sonde de nouveau opérationnelle, statut', __FILE__) . ' : ' . __('Arrêté', __FILE__));
+				$this->checkAndUpdateCmd('status', __('Arrêté', __FILE__));
 			}
-			log::add(__CLASS__, 'info', $this->getHumanName() . ' ' . __('Sonde de nouveau opérationnelle, statut', __FILE__) . ' : ' . $status);
-			$this->checkAndUpdateCmd('status', $status);
 		}
 		return $failures;
 	}
