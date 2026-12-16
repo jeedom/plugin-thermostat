@@ -151,6 +151,7 @@
     "Défaillance des sondes de température": "Temperature probe failure",
     "Défaillance du chauffage": "Heating failure",
     "Défaillance du chauffage/climatisation": "Heating / air conditioning failure",
+    "Défaillance sonde : dès que la sonde renvoie une température valide, le calcul est relancé (au lieu d'attendre le cycle suivant) et le statut « Défaillance sonde » disparaît": "Sensor failure: as soon as the sensor reports a valid temperature, the calculation is restarted (instead of waiting for the next cycle) and the “Sensor failure” status disappears",
     "Définition des modes": "Defining Modes",
     "En revenant dans la configuration du thermostat, on peut accéder aux évènements de l’agenda directement depuis l’onglet programmation :": "When you return to the thermostat settings, you can access calendar events directly from the \"Scheduling\" tab:",
     "En évidence sur cette image le Moteur de fonctionnement du thermostat. Il y a 2 algorithmes possibles pour la régulation de température.": "This image highlights the thermostat's operating mechanism. There are two possible algorithms for temperature control.",

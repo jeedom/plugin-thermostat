@@ -151,6 +151,7 @@
     "Défaillance des sondes de température": "Ausfall der Temperatursonde",
     "Défaillance du chauffage": "Ausfall der Heizung",
     "Défaillance du chauffage/climatisation": "Ausfall der Heizung / Klimaanlage",
+    "Défaillance sonde : dès que la sonde renvoie une température valide, le calcul est relancé (au lieu d'attendre le cycle suivant) et le statut « Défaillance sonde » disparaît": "Fühlerausfall: Sobald der Fühler eine gültige Temperatur meldet, wird die Berechnung neu gestartet (anstatt auf den nächsten Zyklus zu warten) und der Status „Fühlerausfall“ verschwindet",
     "Définition des modes": "Definition der Modi",
     "En revenant dans la configuration du thermostat, on peut accéder aux évènements de l’agenda directement depuis l’onglet programmation :": "Wenn man zur Konfiguration des Thermostats zurückkehrt, kann man direkt über die Registerkarte „Programmierung“ auf die Termine im Kalender zugreifen:",
     "En évidence sur cette image le Moteur de fonctionnement du thermostat. Il y a 2 algorithmes possibles pour la régulation de température.": "Auf diesem Bild ist der Antrieb des Thermostats zu sehen. Für die Temperaturregelung stehen zwei Algorithmen zur Verfügung.",

@@ -151,6 +151,7 @@
     "Défaillance des sondes de température": "Falla de la sonda de temperatura",
     "Défaillance du chauffage": "Avería de la calefacción",
     "Défaillance du chauffage/climatisation": "Falla de calefacción / aire acondicionado",
+    "Défaillance sonde : dès que la sonde renvoie une température valide, le calcul est relancé (au lieu d'attendre le cycle suivant) et le statut « Défaillance sonde » disparaît": "Fallo del sensor: en cuanto el sensor envía una temperatura válida, se reinicia el cálculo (en lugar de esperar al siguiente ciclo) y desaparece el estado «Fallo del sensor»",
     "Définition des modes": "Definición de los modos",
     "En revenant dans la configuration du thermostat, on peut accéder aux évènements de l’agenda directement depuis l’onglet programmation :": "Al volver a la configuración del termostato, se puede acceder a los eventos del calendario directamente desde la pestaña «Programación»:",
     "En évidence sur cette image le Moteur de fonctionnement du thermostat. Il y a 2 algorithmes possibles pour la régulation de température.": "En esta imagen se destaca el motor de funcionamiento del termostato. Existen dos algoritmos posibles para la regulación de la temperatura.",
