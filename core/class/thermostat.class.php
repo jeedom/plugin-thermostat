@@ -753,6 +753,14 @@ class thermostat extends eqLogic {
 			$options['next'] = $_smartThermostat;
 		}
 		if($_next == null){
+			if ($_stop) {
+				$crons = cron::searchClassAndFunction(__CLASS__, 'pull', json_encode($options, JSON_UNESCAPED_UNICODE));
+				if (is_array($crons)) {
+					foreach ($crons as $cron) {
+						$cron->remove(false);
+					}
+				}
+			}
 			return;
 		}
 		$crons = cron::searchClassAndFunction(__CLASS__, 'pull', json_encode($options, JSON_UNESCAPED_UNICODE));
