@@ -440,7 +440,14 @@ class thermostat extends eqLogic {
 			}
 			$temperature = $thermostat->getCmd(null, 'temperature');
 			$temp_in = $temperature->execCmd();
-			$thermostat->checkSensorFailure($temperature, $temp_in);
+			$failures = $thermostat->checkSensorFailure($temperature, $temp_in);
+			if (count($failures) == 0 && $thermostat->getCmd(null, 'status')->execCmd() == __('Défaillance sonde', __FILE__)) {
+				try {
+					$thermostat->sensorRecovered();
+				} catch (\Throwable $e) {
+					log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' : ' . $e->getMessage());
+				}
+			}
 		}
 	}
 
@@ -1928,6 +1935,24 @@ class thermostat extends eqLogic {
 			$this->checkAndUpdateCmd('status', __('Défaillance sonde', __FILE__));
 		}
 		return $failures;
+	}
+
+	/**
+	 * Sonde de nouveau valide alors que le statut est resté « Défaillance sonde » : les moteurs ne régulent pas
+	 * pendant la défaillance et le temporel ne repasse qu'au cycle suivant. Appelée par le cron (jamais depuis un
+	 * moteur, pour éviter la récursion) : relance le moteur, qui décide lui-même avec la nouvelle température.
+	 */
+	public function sensorRecovered() {
+		log::add(__CLASS__, 'info', $this->getHumanName() . ' ' . __('Sonde de nouveau opérationnelle, relance du calcul', __FILE__));
+		if ($this->getConfiguration('engine', 'temporal') == 'temporal') {
+			thermostat::temporal(array('thermostat_id' => $this->getId()));
+		} else if ($this->getConfiguration('engine', 'temporal') == 'hysteresis') {
+			thermostat::hysteresis(array('thermostat_id' => $this->getId()));
+		}
+		// Le moteur n'a rien décidé (hystérésis dans la plage, cycle trop court) : arrêt, pour ne pas relancer le calcul chaque minute
+		if ($this->getCmd(null, 'status')->execCmd() == __('Défaillance sonde', __FILE__)) {
+			$this->stopThermostat();
+		}
 	}
 
 	public function failure($_failureRepeat = 999, $_context = array()) {
