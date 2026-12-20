@@ -4,6 +4,40 @@
 >
 >Pour rappel s'il n'y a pas d'information sur la mise à jour, c'est que celle-ci concerne uniquement de la mise à jour de documentation, de traduction ou de texte
 
+
+- Correction des crons de régulation en double qui ne disparaissaient pas : tous les doublons sont maintenant supprimés à la reprogrammation
+- Smartstart : la reprogrammation du smartstart d'un thermostat ne supprime plus celui des thermostats dont l'identifiant commence par le même nombre (ex. 5 et 50)
+- Smartstart : la puissance est recalculée au moment du déclenchement, l'anticipation est annulée si elle est devenue inférieure à la durée minimale de cycle
+- Possibilité de dupliquer un thermostat ; les compteurs d'apprentissage de la copie sont remis à zéro (les coefficients sont conservés)
+- Nouvel onglet **Présence** : passage dans un mode d'absence quand plus aucun détecteur n'indique de présence depuis un délai réglable, puis retour au mode précédent (ou à un mode choisi) quand une présence est de nouveau détectée
+- La surveillance des ouvertures est désactivée quand toutes les ouvertures sont supprimées
+- Défaillance sonde : dès que la sonde renvoie une température valide, le calcul est relancé (au lieu d'attendre le cycle suivant) et le statut « Défaillance sonde » disparaît
+
+# 11/12/2026
+
+- Smartstart : correction de l'anticipation avec le plugin Agenda lorsque plusieurs événements définissent des modes (la position début/fin est désormais évaluée pour chaque événement)
+
+# 05/11/2026
+
+- Correction de l'affichage de `undefined` devant le nom des programmations de l'Agenda sans icône, dans l'onglet **Programmation**
+
+# 02/11/2026
+
+- Distinction des défaillances de sonde (délai de réception, seuil bas/haut et valeur invalide) dans les notifications via `#failure_message#`.
+- Correction des alertes masquées ou répétées lors de défauts simultanés ou successifs, et de l’aide sur les défaillances de sonde/chauffage.
+
+# 10/09/2026
+
+- Correction d'un bug : une consigne vide ou non numérique faisait planter le plugin (TypeError PHP 8 dans le calcul d'hystérésis) et interrompait le traitement des thermostats suivants [LIEN](https://github.com/jeedom/plugin-thermostat/issues/68)
+
+# 22/11/2025
+
+- Correction sur la saisie des dates et la consultation des historiques depuis le panel *(Jeedom v4.4 mini)*
+
+# 14/10/2024
+
+- Le smartstart respect maintenant le pourcentage de chauffe minimal [LIEN](https://github.com/jeedom/plugin-thermostat/issues/60)
+
 # 30/09/2024
 
 - Support des images d'équipement personnalisées (Jeedom 4.5)

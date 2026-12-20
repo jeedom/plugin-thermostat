@@ -67,15 +67,26 @@ class thermostat extends eqLogic {
 				$lockState = $thermostat->getCmd(null, 'lock_state');
 				if (is_object($lockState) && $lockState->execCmd() == 1) {
 					log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Thermostat verrouillé je ne fais rien', __FILE__));
-				} else if ($_options['next']['type'] == 'thermostat') {
-					log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Type thermostat envoi de la consigne', __FILE__) . ' : ' . $_options['next']['consigne']);
-					$cmd = $thermostat->getCmd(null, 'thermostat');
-					$cmd->execCmd(array('slider' => $_options['next']['consigne']));
-				} else if ($_options['next']['type'] == 'mode' && isset($_options['next']['cmd'])) {
-					$mode = cmd::byId($_options['next']['cmd']);
-					if (is_object($mode)) {
-						log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Type mode envoi de la commande', __FILE__) . ' : ' . $_options['next']['cmd']);
-						$mode->execCmd();
+				} else {
+					// Recalcul de la puissance au moment de l'exécution pour vérifier que les conditions de démarrage sont toujours réunies
+					// calculTemporalData() met à jour le cache temporal_threshold de la régulation : on le restaure après ce calcul ponctuel
+					$temporalThreshold = $thermostat->getCache('temporal_threshold', 0);
+					$temporal_data = $thermostat->calculTemporalData(floatval(jeedom::evaluateExpression($_options['next']['consigne'])), true);
+					$thermostat->setCache('temporal_threshold', $temporalThreshold);
+					if ($temporal_data['power'] < $thermostat->getConfiguration('minCycleDuration', 5)) {
+						log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Smartstart annulé au lancement car puissance insuffisante', __FILE__) . ' : ' . $temporal_data['power'] . ' < ' . $thermostat->getConfiguration('minCycleDuration', 5));
+						return;
+					}
+					if ($_options['next']['type'] == 'thermostat') {
+						log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Type thermostat envoi de la consigne', __FILE__) . ' : ' . $_options['next']['consigne']);
+						$cmd = $thermostat->getCmd(null, 'thermostat');
+						$cmd->execCmd(array('slider' => $_options['next']['consigne']));
+					} else if ($_options['next']['type'] == 'mode' && isset($_options['next']['cmd'])) {
+						$mode = cmd::byId($_options['next']['cmd']);
+						if (is_object($mode)) {
+							log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Type mode envoi de la commande', __FILE__) . ' : ' . $_options['next']['cmd']);
+							$mode->execCmd();
+						}
 					}
 				}
 			}
@@ -127,17 +138,16 @@ class thermostat extends eqLogic {
 		}
 		$cmd = $thermostat->getCmd(null, 'temperature');
 		$temp = $cmd->execCmd();
-		if ($cmd->getCollectDate() != '' && $cmd->getCollectDate() < date('Y-m-d H:i:s', strtotime('-' . $thermostat->getConfiguration('maxTimeUpdateTemp') . ' minutes' . date('Y-m-d H:i:s')))) {
-			if ($thermostat->getCache('temp_threshold', 0) == 0) {
-				$thermostat->failure();
-				log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' ' . __("Attention il n'y a pas eu de mise à jour de la température depuis plus de", __FILE__) . ' : ' . $thermostat->getConfiguration('maxTimeUpdateTemp') . 'min (' . $cmd->getCollectDate() . ')');
-			}
-			$thermostat->setCache('temp_threshold', 1);
-			$thermostat->getCmd(null, 'status')->event(__('Défaillance sonde', __FILE__));
+		$failures = $thermostat->checkSensorFailure($cmd, $temp, false);
+		if (isset($failures['timeout']) || isset($failures['invalid_temperature'])) {
 			return;
 		}
-		$thermostat->setCache('temp_threshold', 0);
 		$consigne = $thermostat->getCmd(null, 'order')->execCmd();
+		if (!is_numeric($consigne)) {
+			log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' ' . __("La consigne n'est pas un numérique, calcul annulé", __FILE__) . ' : ' . json_encode($consigne));
+			return;
+		}
+		$consigne = floatval($consigne);
 		$thermostat->getCmd(null, 'order')->addHistoryValue($consigne);
 		$hysteresis_low = ($thermostat->getConfiguration('allow_mode', 'all') == 'heat' && $thermostat->getConfiguration('positiveHysteresis', 0) == 1) ? $consigne : $consigne - $thermostat->getConfiguration('hysteresis_threshold', 1);
 		$hysteresis_hight = ($thermostat->getConfiguration('allow_mode', 'all') == 'cool' && $thermostat->getConfiguration('positiveHysteresis', 0) == 1) ? $consigne : $consigne + $thermostat->getConfiguration('hysteresis_threshold', 1);
@@ -211,27 +221,11 @@ class thermostat extends eqLogic {
 		}
 		$cmd = $thermostat->getCmd(null, 'temperature');
 		$temp_in = $cmd->execCmd();
-		if ($cmd->getCollectDate() != '' && $cmd->getCollectDate() < date('Y-m-d H:i:s', strtotime('-' . $thermostat->getConfiguration('maxTimeUpdateTemp') . ' minutes' . date('Y-m-d H:i:s')))) {
-			if ($thermostat->getCache('temp_threshold', 0) == 0) {
-				$thermostat->failure();
-				log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' ' . __("Attention il n'y a pas eu de mise à jour de la température depuis plus de", __FILE__) . ' ' . $thermostat->getConfiguration('maxTimeUpdateTemp') . ' ' . __('minutes', __FILE__) . ' (' . $cmd->getCollectDate() . ')');
-			}
-			log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __("Je ne fais rien car il n'y a pas eu de mise a jour de la température depuis plus de", __FILE__) . ' ' . $thermostat->getConfiguration('maxTimeUpdateTemp') . ' ' . __('minutes', __FILE__));
-			$thermostat->setCache('temp_threshold', 1);
-			$thermostat->getCmd(null, 'status')->event(__('Défaillance sonde', __FILE__));
+		$failures = $thermostat->checkSensorFailure($cmd, $temp_in, false);
+		if (isset($failures['timeout']) || isset($failures['invalid_temperature'])) {
 			return;
 		}
 		$temp_out = $thermostat->getCmd(null, 'temperature_outdoor')->execCmd();
-		if (!is_numeric($temp_in)) {
-			if ($thermostat->getCache('temp_threshold', 0) == 0) {
-				log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' ' . __("La température intérieure n'est pas un numérique", __FILE__) . ' : ' . $temp_in);
-			}
-			log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __("Je ne fais rien car la température intérieure n'est pas un numérique", __FILE__));
-			$thermostat->setCache('temp_threshold', 1);
-			$thermostat->getCmd(null, 'status')->event(__('Défaillance sonde', __FILE__));
-			return;
-		}
-		$thermostat->setCache('temp_threshold', 0);
 		if (($temp_in < ($thermostat->getCache('lastOrder', 0) - $thermostat->getConfiguration('offsetHeatFaillure', 1)) && $temp_in < $thermostat->getCache('lastTempIn', 0) && $thermostat->getCache('lastState') == 'heat' && $thermostat->getConfiguration('coeff_indoor_heat_autolearn') > 25) ||
 			($temp_in > ($thermostat->getCache('lastOrder', 0) + $thermostat->getConfiguration('offsetColdFaillure', 1)) && $temp_in > $thermostat->getCache('lastTempIn', 0) && $thermostat->getCache('lastState') == 'cool' && $thermostat->getConfiguration('coeff_indoor_cool_autolearn') > 25)
 		) {
@@ -314,7 +308,7 @@ class thermostat extends eqLogic {
 		$temporal_data = $thermostat->calculTemporalData(floatval($consigne) - $delta);
 		if ($temporal_data['power'] > 0 && $delta > 0) {
 			log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __('Power > 0 et delta consigne > 0', __FILE__) . ' (' . $delta . '), ' . __('je relance le calcul avec consigne + delta/2', __FILE__));
-			$temporal_data = $thermostat->calculTemporalData($consigne + $delta);
+			$temporal_data = $thermostat->calculTemporalData(floatval($consigne) + $delta);
 		}
 		$thermostat->setCache('last_power', $temporal_data['power']);
 		$cycle = jeedom::evaluateExpression($thermostat->getConfiguration('cycle'));
@@ -386,7 +380,7 @@ class thermostat extends eqLogic {
 								break;
 						}
 					}
-				} catch (Exception $e) {
+				} catch (\Throwable $e) {
 					log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' : ' . $e->getMessage());
 				}
 			}
@@ -430,9 +424,15 @@ class thermostat extends eqLogic {
 						$thermostat->getCmd(null, 'temperature')->event(jeedom::evaluateExpression($thermostat->getConfiguration('temperature_indoor')));
 						thermostat::hysteresis(array('thermostat_id' => $thermostat->getId()));
 					}
-				} catch (Exception $e) {
+				} catch (\Throwable $e) {
 					log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' : ' . $e->getMessage());
 				}
+			}
+
+			try {
+				$thermostat->checkPresence();
+			} catch (\Throwable $e) {
+				log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' : ' . $e->getMessage());
 			}
 
 			if (strtolower($thermostat->getCmd(null, 'mode')->execCmd()) == 'off') {
@@ -440,34 +440,13 @@ class thermostat extends eqLogic {
 			}
 			$temperature = $thermostat->getCmd(null, 'temperature');
 			$temp_in = $temperature->execCmd();
-			$failure = false;
-			if ($thermostat->getConfiguration('maxTimeUpdateTemp') != '') {
-				if ($temperature->getCollectDate() != '' && strtotime($temperature->getCollectDate()) < strtotime('-' . $thermostat->getConfiguration('maxTimeUpdateTemp') . ' minutes' . date('Y-m-d H:i:s'))) {
-					if ($thermostat->getCache('temp_threshold', 0) == 0) {
-						$thermostat->failure();
-						log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' ' . __("Attention il n'y a pas eu de mise à jour de la température depuis plus de", __FILE__) . ' : ' . $thermostat->getConfiguration('maxTimeUpdateTemp') . ' ' . __('minutes', __FILE__) . ' (' . $temperature->getCollectDate() . ')');
-					}
-					$failure = true;
+			$failures = $thermostat->checkSensorFailure($temperature, $temp_in);
+			if (count($failures) == 0 && $thermostat->getCmd(null, 'status')->execCmd() == __('Défaillance sonde', __FILE__)) {
+				try {
+					$thermostat->sensorRecovered();
+				} catch (\Throwable $e) {
+					log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' : ' . $e->getMessage());
 				}
-			}
-			if ($thermostat->getConfiguration('temperature_indoor_min') != '' && is_numeric($thermostat->getConfiguration('temperature_indoor_min')) && $thermostat->getConfiguration('temperature_indoor_min') > $temp_in && $temp_in !== '') {
-				if ($thermostat->getCache('temp_threshold', 0) == 0) {
-					$thermostat->failure();
-					log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' ' . __('Attention la température intérieure est en dessous du seuil autorisé', __FILE__) . ' : ' . $temp_in);
-				}
-				$failure = true;
-			}
-			if ($thermostat->getConfiguration('temperature_indoor_max') != '' && is_numeric($thermostat->getConfiguration('temperature_indoor_max')) && $thermostat->getConfiguration('temperature_indoor_max') < $temp_in && $temp_in !== '') {
-				if ($thermostat->getCache('temp_threshold', 0) == 0) {
-					$thermostat->failure();
-					log::add(__CLASS__, 'error', $thermostat->getHumanName() . ' ' . __('Attention la température intérieure est au dessus du seuil autorisé', __FILE__) . ' : ' . $temp_in);
-				}
-				$failure = true;
-			}
-			if (!$failure) {
-				$thermostat->setCache('temp_threshold', 0);
-			} else {
-				$thermostat->setCache('temp_threshold', 1);
 			}
 		}
 	}
@@ -507,6 +486,15 @@ class thermostat extends eqLogic {
 				}
 			}
 		}
+	}
+
+	public static function presence($_option) {
+		$thermostat = thermostat::byId($_option['thermostat_id']);
+		if (!is_object($thermostat) || $thermostat->getIsEnable() != 1) {
+			return;
+		}
+		log::add(__CLASS__, 'debug', $thermostat->getHumanName() . ' ' . __("Détection d'un changement sur une présence", __FILE__) . ' : #' . $_option['event_id'] . '# => ' . $_option['value']);
+		$thermostat->checkPresence();
 	}
 
 	public static function deadCmd() {
@@ -612,14 +600,157 @@ class thermostat extends eqLogic {
 		return true;
 	}
 
+	/**
+	 * Détection de présence : la pièce est occupée si au moins un détecteur indique une présence, vide si tous indiquent une absence.
+	 * Appelée à chaque changement d'un détecteur (listener) et chaque minute par le cron, qui applique les délais sans processus en attente.
+	 * Après presence_absenceTime minutes sans présence : mémorise le mode et la consigne puis applique presence_absentMode.
+	 * Après presence_presenceTime minutes de présence : applique presence_presenceMode, ou restaure le mode (ou la consigne manuelle) d'avant,
+	 * sauf si le mode a été changé pendant l'absence (manuel, scénario, agenda) : ce changement est conservé.
+	 */
+	public function checkPresence() {
+		$detectors = $this->getConfiguration('presence');
+		if (!is_array($detectors) || count($detectors) == 0 || $this->getConfiguration('presence_absentMode', '') === '') {
+			return;
+		}
+		$present = null;
+		foreach ($detectors as $detector) {
+			if (!isset($detector['cmd']) || trim($detector['cmd']) == '') {
+				continue;
+			}
+			$cmd = cmd::byId(str_replace('#', '', $detector['cmd']));
+			if (!is_object($cmd)) {
+				continue;
+			}
+			$value = ($cmd->execCmd() == 1) ? 1 : 0;
+			if (isset($detector['invert']) && $detector['invert'] == 1) {
+				$value = 1 - $value;
+			}
+			$present = ($present === 1 || $value === 1) ? 1 : 0;
+		}
+		if ($present === null) {
+			return;
+		}
+		$now = strtotime('now');
+		if ((string) $this->getCache('presence::state', '') !== (string) $present) {
+			log::add(__CLASS__, 'debug', $this->getHumanName() . ' [presence] ' . ($present == 1 ? __('Présence détectée', __FILE__) : __('Plus aucune présence détectée', __FILE__)));
+			$this->setCache('presence::state', $present);
+			$this->setCache('presence::since', $now);
+		}
+		$elapsed = $now - intval($this->getCache('presence::since', $now));
+		$applied = ($this->getCache('presence::applied', '') == 'absent');
+		if ($present == 0 && !$applied) {
+			if ($elapsed >= 60 * $this->presenceDelay('presence_absenceTime')) {
+				$this->applyAbsence();
+			}
+		} else if ($present == 1 && $applied) {
+			if ($elapsed >= 60 * $this->presenceDelay('presence_presenceTime')) {
+				$this->applyPresence();
+			}
+		}
+	}
+
+	private function presenceDelay($_key) {
+		$delay = $this->getConfiguration($_key, 0);
+		return (is_numeric($delay) && $delay > 0) ? floatval($delay) : 0;
+	}
+
+	private function presenceLocked() {
+		$lockState = $this->getCmd(null, 'lock_state');
+		return (is_object($lockState) && $lockState->execCmd() == 1);
+	}
+
+	private function modeExists($_name) {
+		foreach ($this->getConfiguration('existingMode', array()) as $existingMode) {
+			if (isset($existingMode['name']) && $existingMode['name'] == $_name) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private function applyAbsence() {
+		$absentMode = $this->getConfiguration('presence_absentMode', '');
+		$mode = $this->getCmd(null, 'mode')->execCmd();
+		if ($mode == __('Off', __FILE__)) {
+			return;
+		}
+		if ($this->getCmd(null, 'status')->execCmd() == __('Suspendu', __FILE__)) {
+			return;
+		}
+		if ($this->presenceLocked()) {
+			return;
+		}
+		if ($absentMode != 'off' && !$this->modeExists($absentMode)) {
+			if ($this->getCache('presence::missingMode', '') != $absentMode) {
+				log::add(__CLASS__, 'warning', $this->getHumanName() . ' [presence] ' . __("Le mode d'absence n'existe plus", __FILE__) . ' : ' . $absentMode);
+				$this->setCache('presence::missingMode', $absentMode);
+			}
+			return;
+		}
+		log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Pièce vide, passage en mode', __FILE__) . ' ' . ($absentMode == 'off' ? __('Off', __FILE__) : $absentMode) . ' (' . __('mode précédent', __FILE__) . ' : ' . $mode . ')');
+		$this->setCache('presence::applied', 'absent');
+		$this->setCache('presence::previousMode', $mode);
+		$this->setCache('presence::previousOrder', $this->getCmd(null, 'order')->execCmd());
+		if ($absentMode == 'off') {
+			$this->getCmd(null, 'off')->execCmd();
+		} else {
+			$this->executeMode($absentMode);
+		}
+		$this->setCache('presence::appliedMode', $this->getCmd(null, 'mode')->execCmd());
+	}
+
+	private function applyPresence() {
+		if ($this->presenceLocked()) {
+			return;
+		}
+		$this->setCache('presence::applied', '');
+		$mode = $this->getCmd(null, 'mode')->execCmd();
+		if ($mode != $this->getCache('presence::appliedMode', '')) {
+			log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Présence de retour, mode changé pendant l\'absence, je le conserve', __FILE__) . ' : ' . $mode);
+			return;
+		}
+		$presenceMode = $this->getConfiguration('presence_presenceMode', '');
+		if ($presenceMode != '') {
+			if (!$this->modeExists($presenceMode)) {
+				log::add(__CLASS__, 'warning', $this->getHumanName() . ' [presence] ' . __("Le mode de retour n'existe plus", __FILE__) . ' : ' . $presenceMode);
+				return;
+			}
+			log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Présence de retour, passage en mode', __FILE__) . ' ' . $presenceMode);
+			$this->executeMode($presenceMode);
+			return;
+		}
+		$previousMode = (string) $this->getCache('presence::previousMode', '');
+		if ($this->modeExists($previousMode)) {
+			log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Présence de retour, retour au mode', __FILE__) . ' ' . $previousMode);
+			$this->executeMode($previousMode);
+			return;
+		}
+		$previousOrder = $this->getCache('presence::previousOrder', '');
+		if (!is_numeric($previousOrder)) {
+			return;
+		}
+		log::add(__CLASS__, 'info', $this->getHumanName() . ' [presence] ' . __('Présence de retour, retour à la consigne', __FILE__) . ' ' . $previousOrder);
+		$this->getCmd(null, 'order')->event($previousOrder);
+		$this->getCmd(null, 'mode')->event(__('Aucun', __FILE__));
+		if ($this->getCmd(null, 'status')->execCmd() == __('Suspendu', __FILE__)) {
+			return;
+		}
+		$this->orderChange();
+		if ($this->getConfiguration('engine', 'temporal') == 'temporal') {
+			thermostat::temporal(array('thermostat_id' => $this->getId()));
+		} else if ($this->getConfiguration('engine', 'temporal') == 'hysteresis') {
+			thermostat::hysteresis(array('thermostat_id' => $this->getId()));
+		}
+	}
+
 	public function reschedule($_next = null, $_stop = false, $_smartThermostat = false) {
-		log::add(__CLASS__, 'debug', $this->getHumanName() . ' Reschedule, next : '.$_next.', stop : '.$_stop.', smartThermostat : '.$_smartThermostat);
+		log::add(__CLASS__, 'debug', $this->getHumanName() . ' Reschedule, next : '.json_encode($_next).', stop : '.$_stop.', smartThermostat : '.json_encode($_smartThermostat));
 		$options = array('thermostat_id' => intval($this->getId()));
 		if ($_stop) {
 			$options['stop'] = intval(1);
 		}
 		if ($_smartThermostat !== false) {
-			$crons = cron::searchClassAndFunction('thermostat', 'pull', '"thermostat_id":' . intval($this->getId()) . '%"smartThermostat":1');
+			$crons = cron::searchClassAndFunction('thermostat', 'pull', '{"thermostat_id":' . intval($this->getId()) . ',%"smartThermostat":1');
 			if (is_array($crons) && count($crons)) {
 				foreach ($crons as $cron) {
 					$cron->remove(false);
@@ -629,11 +760,21 @@ class thermostat extends eqLogic {
 			$options['next'] = $_smartThermostat;
 		}
 		if($_next == null){
+			if ($_stop) {
+				$crons = cron::searchClassAndFunction(__CLASS__, 'pull', json_encode($options, JSON_UNESCAPED_UNICODE));
+				if (is_array($crons)) {
+					foreach ($crons as $cron) {
+						$cron->remove(false);
+					}
+				}
+			}
 			return;
 		}
-		$cron = cron::byClassAndFunction(__CLASS__, 'pull', $options);
-		if (is_object($cron)) {
-			$cron->remove(false);
+		$crons = cron::searchClassAndFunction(__CLASS__, 'pull', json_encode($options, JSON_UNESCAPED_UNICODE));
+		if (is_array($crons) && count($crons)) {
+			foreach ($crons as $cron) {
+				$cron->remove(false);
+			}
 		}
 		$cron = new cron();
 		$cron->setClass('thermostat');
@@ -644,6 +785,12 @@ class thermostat extends eqLogic {
 		$cron->setSchedule(cron::convertDateToCron($_next));
 		$cron->setOnce(1);
 		$cron->save();
+		if (!$_stop) {
+        		$lastReschedule = $this->getCmd(null, 'lastReschedule');
+        		if (is_object($lastReschedule)) {
+            			$lastReschedule->event(date('Y-m-d H:i:s', $_next));
+        		}
+   	 	}
 	}
 
 	public function calculTemporalData($_consigne, $_allowOverfull = false) {
@@ -666,20 +813,20 @@ class thermostat extends eqLogic {
 		}
 		log::add(__CLASS__, 'debug', $this->getHumanName() . ' ' . __('Direction', __FILE__) . ' : ' . $direction);
 		if ($temp_in >= ($_consigne + 1.5) && $direction == 1) {
-			if ($this->getCache('temp_threshold', 0) == 0) {
+			if ($this->getCache('temporal_threshold', 0) == 0) {
 				log::add(__CLASS__, 'debug', $this->getHumanName() . ' ' . __('La température est supérieure à la consigne de plus de 1.5°C, je ne fais rien', __FILE__));
 			}
-			$this->setCache('temp_threshold', 1);
+			$this->setCache('temporal_threshold', 1);
 			return array('power' => 0, 'direction' => $direction);
 		}
 		if ($temp_in <= ($_consigne - 1.5) && $direction == -1) {
-			if ($this->getCache('temp_threshold', 0) == 0) {
+			if ($this->getCache('temporal_threshold', 0) == 0) {
 				log::add(__CLASS__, 'debug', $this->getHumanName() . ' ' . __('La température est inférieure à la consigne de plus de 1.5°C, je ne fais rien', __FILE__));
 			}
-			$this->setCache('temp_threshold', 1);
+			$this->setCache('temporal_threshold', 1);
 			return array('power' => 0, 'direction' => $direction);
 		}
-		$this->setCache('temp_threshold', 0);
+		$this->setCache('temporal_threshold', 0);
 		$coeff_out = ($direction > 0) ? $this->getConfiguration('coeff_outdoor_heat') : $this->getConfiguration('coeff_outdoor_cool');
 		$coeff_in = ($direction > 0) ? $this->getConfiguration('coeff_indoor_heat') : $this->getConfiguration('coeff_indoor_cool');
 		$offset = ($direction > 0) ? $this->getConfiguration('offset_heat') : $this->getConfiguration('offset_cool');
@@ -725,7 +872,6 @@ class thermostat extends eqLogic {
 
 		$thermostat = $this->getCmd(null, 'thermostat');
 		$next = null;
-		$position = null;
 		foreach ($this->getCmd(null, 'modeAction', null, true) as $mode) {
 			if(!is_object($mode)){
 				continue;
@@ -733,6 +879,7 @@ class thermostat extends eqLogic {
 			$events = calendar_event::searchByCmd($mode->getId());
 			if (is_array($events) && count($events) > 0) {
 				foreach ($events as $event) {
+					$position = null;
 					$calendar = $event->getEqLogic();
 					$stateCalendar = $calendar->getCmd(null, 'state');
 					if ($calendar->getIsEnable() == 0 || (is_object($stateCalendar) && $stateCalendar->execCmd() != 1)) {
@@ -753,7 +900,7 @@ class thermostat extends eqLogic {
 						}
 					}
 					$nextOccurence = $event->nextOccurrence($position, true);
-					if ($nextOccurence['date'] != '' && ($next == null || (strtotime($next['date']) > strtotime($nextOccurence['date']) && strtotime($nextOccurence['date']) > (strtotime('now') + 120)))) {
+					if (isset($nextOccurence['date']) && $nextOccurence['date'] != '' && ($next == null || (strtotime($next['date']) > strtotime($nextOccurence['date']) && strtotime($nextOccurence['date']) > (strtotime('now') + 120)))) {
 						$consigne = null;
 						foreach ($this->getConfiguration('existingMode') as $existingMode) {
 							if ($mode->getName() == $existingMode['name']) {
@@ -781,6 +928,8 @@ class thermostat extends eqLogic {
 		$events = calendar_event::searchByCmd($thermostat->getId());
 		if (is_array($events) && count($events) > 0) {
 			foreach ($events as $event) {
+				$position = null;
+				$options = array();
 				$calendar = $event->getEqLogic();
 				$stateCalendar = $calendar->getCmd(null, 'state');
 				if ($calendar->getIsEnable() == 0 || (is_object($stateCalendar) && $stateCalendar->execCmd() != 1)) {
@@ -803,7 +952,7 @@ class thermostat extends eqLogic {
 					}
 				}
 				$nextOccurence = $event->nextOccurrence($position, true);
-				if ($nextOccurence['date'] != '' && ($next == null || (strtotime($next['date']) > strtotime($nextOccurence['date']) && strtotime($nextOccurence['date']) > (strtotime('now') + 120)))) {
+				if (isset($nextOccurence['date']) && $nextOccurence['date'] != '' && ($next == null || (strtotime($next['date']) > strtotime($nextOccurence['date']) && strtotime($nextOccurence['date']) > (strtotime('now') + 120)))) {
 					$next = array(
 						'date' => $nextOccurence['date'],
 						'event' => $event,
@@ -820,9 +969,13 @@ class thermostat extends eqLogic {
 		}
 		$cycle = jeedom::evaluateExpression($this->getConfiguration('cycle'));
 		if ($next['date'] != '' && strtotime($next['date']) > strtotime(date('Y-m-d H:i:s'))) {
-			$temporal_data = $this->calculTemporalData(jeedom::evaluateExpression($next['consigne']), true);
+			$temporal_data = $this->calculTemporalData(floatval(jeedom::evaluateExpression($next['consigne'])), true);
 			if ($temporal_data['power'] < 0) {
 				log::add(__CLASS__, 'debug', $this->getHumanName() . ' ' . __('Smartstart non pris en compte car power < 0 ', __FILE__) . ' ' . $temporal_data['power']);
+				return;
+			}
+			if ($temporal_data['power'] < $this->getConfiguration('minCycleDuration', 5)) {
+				log::add(__CLASS__, 'debug', $this->getHumanName() . ' ' . __('Smartstart non pris en compte car power < ', __FILE__) . $temporal_data['power'].' < ' . $this->getConfiguration('minCycleDuration', 5));
 				return;
 			}
 			$duration = round(($temporal_data['power'] * $cycle) / 100);
@@ -852,6 +1005,10 @@ class thermostat extends eqLogic {
 		if (is_object($listener)) {
 			$listener->remove();
 		}
+		$listener = listener::byClassAndFunction(__CLASS__, 'presence', array('thermostat_id' => intval($this->getId())));
+		if (is_object($listener)) {
+			$listener->remove();
+		}		
 		$listener = listener::byClassAndFunction(__CLASS__, 'hysteresis', array('thermostat_id' => intval($this->getId())));
 		if (is_object($listener)) {
 			$listener->remove();
@@ -939,10 +1096,38 @@ class thermostat extends eqLogic {
 				}
 			}
 		}
+		foreach (array('presence_absenceTime', 'presence_presenceTime') as $key) {
+			$delay = $this->getConfiguration($key, '');
+			if ($delay !== '' && (!is_numeric($delay) || $delay < 0)) {
+				throw new Exception(__("Les délais de présence et d'absence doivent être un nombre de minutes positif", __FILE__));
+			}
+		}
 		$this->setCategory('heating', 1);
 	}
 
+	public function postInsert() {
+		// Duplication : la copie repart avec les compteurs d'apprentissage d'un thermostat neuf (mêmes valeurs que preSave), les coefficients sont conservés
+		$this->setConfiguration('coeff_indoor_cool_autolearn', 1);
+		$this->setConfiguration('coeff_indoor_heat_autolearn', 1);
+		$this->setConfiguration('coeff_outdoor_heat_autolearn', 0);
+		$this->setConfiguration('coeff_outdoor_cool_autolearn', 0);
+		$this->save(true);
+	}
+
 	public function postSave() {
+		$lastReschedule = $this->getCmd(null, 'lastReschedule');
+   		if (!is_object($lastReschedule)) {
+        		$lastReschedule = new thermostatCmd();
+        		$lastReschedule->setName(__('Dernier Reschedule', __FILE__));
+        		$lastReschedule->setIsVisible(1);
+        		$lastReschedule->setIsHistorized(1);
+    		}
+    		$lastReschedule->setEqLogic_id($this->getId());
+    		$lastReschedule->setType('info');
+    		$lastReschedule->setSubType('string');
+    		$lastReschedule->setLogicalId('lastReschedule');
+    		$lastReschedule->save();
+		
 		$order = $this->getCmd(null, 'order');
 		if (!is_object($order)) {
 			$order = new thermostatCmd();
@@ -1430,6 +1615,41 @@ class thermostat extends eqLogic {
 					$listener->addEvent($window['cmd']);
 				}
 				$listener->save();
+			} else {
+				$listener = listener::byClassAndFunction(__CLASS__, 'window', array('thermostat_id' => intval($this->getId())));
+				if (is_object($listener)) {
+					$listener->remove();
+				}
+			}
+
+			$presenceCmds = array();
+			if ($this->getConfiguration('presence_absentMode', '') !== '' && is_array($this->getConfiguration('presence'))) {
+				foreach ($this->getConfiguration('presence') as $presence) {
+					if (isset($presence['cmd']) && trim($presence['cmd']) != '') {
+						$presenceCmds[] = $presence['cmd'];
+					}
+				}
+			}
+			if (count($presenceCmds) > 0) {
+				$listener = listener::byClassAndFunction(__CLASS__, 'presence', array('thermostat_id' => intval($this->getId())));
+				if (!is_object($listener)) {
+					$listener = new listener();
+				}
+				$listener->setClass('thermostat');
+				$listener->setFunction('presence');
+				$listener->setOption(array('thermostat_id' => intval($this->getId())));
+				$listener->emptyEvent();
+				foreach ($presenceCmds as $presenceCmd) {
+					$listener->addEvent($presenceCmd);
+				}
+				$listener->save();
+			} else {
+				$listener = listener::byClassAndFunction(__CLASS__, 'presence', array('thermostat_id' => intval($this->getId())));
+				if (is_object($listener)) {
+					$listener->remove();
+				}
+				$this->setCache('presence::state', '');
+				$this->setCache('presence::applied', '');
 			}
 
 			if ($this->getConfiguration('engine', 'temporal') == 'hysteresis') {
@@ -1489,6 +1709,10 @@ class thermostat extends eqLogic {
 				$cron->remove();
 			}
 			$listener = listener::byClassAndFunction(__CLASS__, 'window', array('thermostat_id' => intval($this->getId())));
+			if (is_object($listener)) {
+				$listener->remove();
+			}
+			$listener = listener::byClassAndFunction(__CLASS__, 'presence', array('thermostat_id' => intval($this->getId())));
 			if (is_object($listener)) {
 				$listener->remove();
 			}
@@ -1662,30 +1886,103 @@ class thermostat extends eqLogic {
 		}
 	}
 
-	public function failure($_failureRepeat = 999) {
+	/**
+	 * Report each new sensor fault once, independently of the regulation engine.
+	 * Engines report timeouts/invalid values immediately; cron still reports thresholds.
+	 */
+	public function checkSensorFailure($_temperature, $_temp_in, $_notifyThresholds = true) {
+		if ($this->getCmd(null, 'mode')->execCmd() == __('Off', __FILE__) || $this->getCmd(null, 'status')->execCmd() == __('Suspendu', __FILE__)) {
+			return array();
+		}
+		$failures = array();
+		$collectDate = $_temperature->getCollectDate();
+		$collectTime = ($collectDate != '') ? strtotime($collectDate) : false;
+		$maxTime = $this->getConfiguration('maxTimeUpdateTemp');
+		if (is_numeric($maxTime) && $maxTime > 0 && $collectTime !== false && $collectTime < (time() - $maxTime * 60)) {
+			$failures['timeout'] = sprintf(__('Aucune mise à jour de la température depuis %s minutes (délai maximal : %s minutes, dernière réception : %s)', __FILE__), round((time() - $collectTime) / 60, 1), $maxTime, $collectDate);
+		}
+		if (!is_numeric($_temp_in)) {
+			$failures['invalid_temperature'] = __('Température intérieure invalide', __FILE__) . ' : ' . json_encode($_temp_in);
+		} else {
+			$min = $this->getConfiguration('temperature_indoor_min');
+			$max = $this->getConfiguration('temperature_indoor_max');
+			if (is_numeric($min) && $_temp_in < $min) {
+				$failures['temperature_low'] = sprintf(__('Température intérieure %s °C inférieure au minimum autorisé %s °C', __FILE__), $_temp_in, $min);
+			}
+			if (is_numeric($max) && $_temp_in > $max) {
+				$failures['temperature_high'] = sprintf(__('Température intérieure %s °C supérieure au maximum autorisé %s °C', __FILE__), $_temp_in, $max);
+			}
+		}
+		$reasons = array_keys($failures);
+		$message = (count($failures) > 0) ? $this->getHumanName() . ' : ' . implode(' ; ', $failures) : '';
+		$reported = $this->getCache('sensor_failure_causes', array());
+		$reported = is_array($reported) ? array_values(array_intersect($reported, $reasons)) : array();
+		$newReasons = array_diff($reasons, $reported);
+		if (!$_notifyThresholds) {
+			$newReasons = array_intersect($newReasons, array('timeout', 'invalid_temperature'));
+		}
+		// Events and actions may trigger another calculation: mark causes first.
+		$this->setCache('sensor_failure_causes', count($newReasons) > 0 ? $reasons : $reported);
+		if (count($newReasons) > 0) {
+			log::add(__CLASS__, 'error', $message);
+			$this->failure(999, array(
+				'#failure_reason#' => implode(',', $reasons),
+				'#failure_message#' => $message,
+				'#temperature#' => is_scalar($_temp_in) ? (string) $_temp_in : json_encode($_temp_in),
+				'#last_collect#' => $collectDate,
+			));
+		} else if (isset($failures['timeout']) || isset($failures['invalid_temperature'])) {
+			$this->checkAndUpdateCmd('status', __('Défaillance sonde', __FILE__));
+		}
+		return $failures;
+	}
+
+	/**
+	 * Sonde de nouveau valide alors que le statut est resté « Défaillance sonde » : les moteurs ne régulent pas
+	 * pendant la défaillance et le temporel ne repasse qu'au cycle suivant. Appelée par le cron (jamais depuis un
+	 * moteur, pour éviter la récursion) : relance le moteur, qui décide lui-même avec la nouvelle température.
+	 */
+	public function sensorRecovered() {
+		log::add(__CLASS__, 'info', $this->getHumanName() . ' ' . __('Sonde de nouveau opérationnelle, relance du calcul', __FILE__));
+		if ($this->getConfiguration('engine', 'temporal') == 'temporal') {
+			thermostat::temporal(array('thermostat_id' => $this->getId()));
+		} else if ($this->getConfiguration('engine', 'temporal') == 'hysteresis') {
+			thermostat::hysteresis(array('thermostat_id' => $this->getId()));
+		}
+		// Le moteur n'a rien décidé (hystérésis dans la plage, cycle trop court) : arrêt, pour ne pas relancer le calcul chaque minute
+		if ($this->getCmd(null, 'status')->execCmd() == __('Défaillance sonde', __FILE__)) {
+			$this->stopThermostat();
+		}
+	}
+
+	public function failure($_failureRepeat = 999, $_context = array()) {
 		if ($this->getCmd(null, 'mode')->execCmd() == __('Off', __FILE__) || $this->getCmd(null, 'status')->execCmd() == __('Suspendu', __FILE__)) {
 			return;
 		}
+		$this->getCmd(null, 'status')->event(__('Défaillance sonde', __FILE__));
 		if (!is_array($this->getConfiguration('failure')) || count($this->getConfiguration('failure')) == 0) {
 			return;
 		}
 		log::add(__CLASS__, 'debug', $this->getHumanName() . ' ' . __('Action défaillance sonde', __FILE__));
 		$consigne = $this->getCmd(null, 'order')->execCmd();
+		$replacements = array_merge(array('#failure_reason#' => '', '#failure_message#' => __('Défaillance sonde', __FILE__), '#temperature#' => '', '#last_collect#' => ''), $_context);
+		$replacements['#slider#'] = (string) $consigne;
 		foreach ($this->getConfiguration('failure') as $action) {
 			try {
 				$options = array();
 				if (isset($action['options'])) {
 					$options = $action['options'];
-					foreach ($options as $key => $value) {
-						$options[$key] = str_replace('#slider#', $consigne, $value);
-					}
+					array_walk_recursive($options, function (&$value) use ($replacements) {
+						if (is_string($value)) {
+							$value = strtr($value, $replacements);
+						}
+					});
 				}
 				scenarioExpression::createAndExec('action', $action['cmd'], $options);
 			} catch (Exception $e) {
 				log::add(__CLASS__, 'error', $this->getHumanName() . ' ' . __("Erreur lors de l'exécution de", __FILE__) . ' ' . $action['cmd'] . '. ' . __('Détails', __FILE__) . ' : ' . $e->getMessage());
 			}
 		}
-		$this->getCmd(null, 'status')->event(__('Défaillance sonde', __FILE__));
 	}
 
 	public function failureActuator() {
@@ -1873,7 +2170,7 @@ class thermostatCmd extends cmd {
 			$eqLogic->getCmd(null, 'mode')->event(__('Off', __FILE__));
 			$eqLogic->getCmd(null, 'status')->event(__('Arrêté', __FILE__));
 		} else if ($this->getLogicalId() == 'thermostat') {
-			if (!isset($_options['slider']) || $_options['slider'] == '' || !is_numeric(intval($_options['slider']))) {
+			if (!isset($_options['slider']) || $_options['slider'] === '' || !is_numeric($_options['slider'])) {
 				return;
 			}
 			$changed = ($eqLogic->getCmd(null, 'order')->execCmd() != $_options['slider']);

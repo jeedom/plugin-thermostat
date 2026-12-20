@@ -80,6 +80,14 @@ $('.addWindow').off('click').on('click', function() {
   addWindow({})
 })
 
+$('.addPresence').off('click').on('click', function() {
+  addPresence({})
+})
+
+$('a[href="#configurePresence"]').off('shown.bs.tab').on('shown.bs.tab', function() {
+  refreshPresenceModeSelects()
+})
+
 $('.addFailure').off('click').on('click', function() {
   addFailure({})
 })
@@ -156,6 +164,7 @@ function saveEqLogic(_eqLogic) {
   _eqLogic.configuration.cooling = $('#div_cool .cool').getValues('.expressionAttr')
   _eqLogic.configuration.stoping = $('#div_stop .stop').getValues('.expressionAttr')
   _eqLogic.configuration.window = $('#div_window .window').getValues('.expressionAttr')
+  _eqLogic.configuration.presence = $('#div_presence .presence').getValues('.expressionAttr')
   _eqLogic.configuration.failure = $('#div_failure .failure').getValues('.expressionAttr')
   _eqLogic.configuration.failureActuator = $('#div_failureActuator .failureActuator').getValues('.expressionAttr')
   _eqLogic.configuration.orderChange = $('#div_orderChange .orderChange').getValues('.expressionAttr')
@@ -175,6 +184,7 @@ function printEqLogic(_eqLogic) {
   $('#div_stop').empty()
   $('#div_modes').empty()
   $('#div_window').empty()
+  $('#div_presence').empty()
   $('#div_orderChange').empty()
   $('#div_failure').empty()
   $('#div_failureActuator').empty()
@@ -206,11 +216,17 @@ function printEqLogic(_eqLogic) {
         addWindow(_eqLogic.configuration.window[i])
       }
     }
+    if (isset(_eqLogic.configuration.presence)) {
+      for (var i in _eqLogic.configuration.presence) {
+        addPresence(_eqLogic.configuration.presence[i])
+      }
+    }
     if (isset(_eqLogic.configuration.existingMode)) {
       for (var i in _eqLogic.configuration.existingMode) {
         addMode(_eqLogic.configuration.existingMode[i])
       }
     }
+    refreshPresenceModeSelects(_eqLogic.configuration)
     if (isset(_eqLogic.configuration.failure)) {
       for (var i in _eqLogic.configuration.failure) {
         addFailure(_eqLogic.configuration.failure[i])
@@ -254,10 +270,11 @@ function printScheduling(_eqLogic) {
           html += '<span class="label cursor" style="font-size:1.2em!important;margin-left:20px;background-color : ' + color + ';color : ' + init(data.result[i].cmd_param.text_color, 'black') + '">'
           html += '<a href="index.php?v=d&m=calendar&p=calendar&id=' + data.result[i].eqLogic_id + '&event_id=' + data.result[i].id + '" style="color : ' + init(data.result[i].cmd_param.text_color, 'black') + '">'
 
+          const icon = data.result[i].cmd_param.icon ? data.result[i].cmd_param.icon + ' ' : ''
           if (data.result[i].cmd_param.eventName != '') {
-            html += data.result[i].cmd_param.icon + ' ' + data.result[i].cmd_param.eventName
+            html += icon + data.result[i].cmd_param.eventName
           } else {
-            html += data.result[i].cmd_param.icon + ' ' + data.result[i].cmd_param.name
+            html += icon + data.result[i].cmd_param.name
           }
           html += '</a></span><hr>'
 
@@ -377,6 +394,62 @@ function addWindow(_info) {
   div += '</div>'
   $('#div_window').append(div)
   $('#div_window .window').last().setValues(_info, '.expressionAttr')
+}
+
+function addPresence(_info) {
+  var div = '<div class="presence">'
+  div += '<div class="form-group">'
+  div += '<label class="col-sm-1 control-label">{{Détecteur}}</label>'
+  div += '<div class="col-sm-4">'
+  div += '<div class="input-group">'
+  div += '<span class="input-group-btn">'
+  div += '<a class="btn btn-default bt_removeAction roundedLeft" data-type="presence"><i class="fas fa-minus-circle"></i></a>'
+  div += '</span>'
+  div += '<input class="expressionAttr form-control cmdInfo" data-l1key="cmd" />'
+  div += '<span class="input-group-btn">'
+  div += '<a class="btn btn-default listCmdInfoWindow roundedRight"><i class="fas fa-list-alt"></i></a>'
+  div += '</span>'
+  div += '</div>'
+  div += '</div>'
+  div += '<div class="col-sm-2">'
+  div += '<label class="checkbox-inline"><input type="checkbox" class="expressionAttr cmdInfo" data-l1key="invert"/>{{Inverser}}</label>'
+  div += ' <sup><i class="fas fa-question-circle tooltips" title="{{À cocher si le détecteur vaut 0 quand une présence est détectée}}"></i></sup>'
+  div += '</div>'
+  div += '</div>'
+  div += '</div>'
+  $('#div_presence').append(div)
+  $('#div_presence .presence').last().setValues(_info, '.expressionAttr')
+}
+
+/* Remplit les listes de modes de l'onglet Présence avec les modes définis dans l'onglet Modes (même non sauvegardés) */
+function refreshPresenceModeSelects(_configuration) {
+  var names = []
+  $('#div_modes .mode .modeAttr[data-l1key=name]').each(function() {
+    var name = $(this).val()
+    if (name != '' && names.indexOf(name) < 0) {
+      names.push(name)
+    }
+  })
+  $('.presenceModeSelect').each(function() {
+    var select = $(this)
+    var key = select.attr('data-l2key')
+    var current = isset(_configuration) ? (isset(_configuration[key]) ? _configuration[key] : '') : select.val()
+    current = (current === null || current === undefined) ? '' : String(current)
+    select.empty()
+    if (select.attr('data-type') == 'absent') {
+      select.append($('<option>').val('').text('{{Aucun (détection désactivée)}}'))
+      select.append($('<option>').val('off').text('{{Off}}'))
+    } else {
+      select.append($('<option>').val('').text('{{Mode précédent}}'))
+    }
+    for (var i in names) {
+      select.append($('<option>').val(names[i]).text(names[i]))
+    }
+    if (current != '' && select.find('option').filter(function() { return $(this).val() == current }).length == 0) {
+      select.append($('<option>').val(current).text(current + ' ({{mode introuvable}})'))
+    }
+    select.val(current)
+  })
 }
 
 function addFailure(_info) {
